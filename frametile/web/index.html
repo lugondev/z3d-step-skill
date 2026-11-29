@@ -80,6 +80,22 @@ details summary{cursor:pointer;color:var(--muted);font-size:12px;margin:4px 0}
 .kitlist tbody tr.sel td:first-child{box-shadow:inset 3px 0 var(--accent)}
 .btn.sec.on{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
 .hidden{display:none!important}
+.vtools button.on{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
+.paint{position:absolute;left:12px;bottom:12px;width:280px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 12px;box-shadow:0 6px 24px rgba(0,0,0,.12);font-size:12px}
+.paint h5{margin:0 0 8px;font-size:13px;display:flex;align-items:center;gap:6px}
+.paint .seg{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;margin-bottom:8px}
+.paint .seg button{flex:1;border:0;background:transparent;color:var(--ink);padding:6px 4px;cursor:pointer;font-size:12px}
+.paint .seg button.on{background:var(--accent-soft);color:var(--accent);font-weight:700}
+.swatches{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 8px}
+.sw{position:relative;width:30px;height:30px;border-radius:9px;border:2px solid var(--line);cursor:pointer;display:flex;align-items:flex-end;justify-content:center}
+.sw.on{border-color:var(--ink);box-shadow:0 0 0 2px var(--accent)}
+.sw b{font-size:10px;line-height:1;margin-bottom:3px;padding:1px 4px;border-radius:4px;background:rgba(255,255,255,.85);color:#1d2228}
+.sw input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%}
+.sw .x{position:absolute;top:-7px;right:-7px;width:16px;height:16px;border-radius:50%;border:0;background:var(--fail);color:#fff;font-size:10px;line-height:16px;padding:0;cursor:pointer;display:none}
+.sw:hover .x{display:block}
+.sw.add{border-style:dashed;align-items:center;color:var(--muted);font-size:18px;background:transparent}
+.paint input[type=range]{width:100%;padding:0}
+.paint .row .btn{padding:6px 10px;font-size:12px}
 @media (max-width:1000px){ main{grid-template-columns:1fr;height:auto} #viewer{height:60vh} aside .lib{grid-template-columns:repeat(4,1fr)} header{flex-wrap:wrap}}
 </style>
 <script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
@@ -109,7 +125,10 @@ details summary{cursor:pointer;color:var(--muted);font-size:12px;margin:4px 0}
       <button id="btnFit" title="Vừa khung">⤢ Vừa khung</button>
       <button id="btnGrid" title="Lưới 8 mm">▦ Lưới 8</button>
       <button id="btnWire" title="Cạnh">◇ Cạnh</button>
+      <button id="btnPaint" title="Tô màu nhiều đầu nhựa → 3MF">🖌 Tô màu</button>
     </div>
+    <div class="paint hidden" id="paintPanel"></div>
+    <input type="color" id="pPick" style="position:absolute;left:20px;bottom:20px;width:1px;height:1px;opacity:0;pointer-events:none;border:0;padding:0">
     <div class="busy" id="busy"><div class="spinner"></div><span id="busyMsg">Đang dựng…</span></div>
   </div>
   <section class="side" id="right">
@@ -155,6 +174,7 @@ details summary{cursor:pointer;color:var(--muted);font-size:12px;margin:4px 0}
 import * as THREE from "three";
 import { OrbitControls } from "./vendor/OrbitControls.js";
 import { STLLoader } from "./vendor/STLLoader.js";
+import { createPainter, MAX_SLOTS } from "./paint.js";
 
 const $ = s => document.querySelector(s);
 const state = { cat:null, code:"T-S", params:{}, std:{}, last:null, kit:[], tab:"design" };
@@ -239,6 +259,7 @@ async function show(items, pack=false){
     const mat = new THREE.MeshStandardMaterial({color: it.color, roughness:.55, metalness:.05, transparent:!!it.screw, opacity: it.screw?.85:1});
     const mesh = new THREE.Mesh(geo, mat);
     if (it.offset) mesh.position.set(...it.offset);
+    if (!it.screw) Object.assign(mesh.userData, {part:true, name: (it._code ? it._code+"_" : "") + (it.name||"part") + (it._qty>1 ? `_x${it._qty}` : ""), stl: it.stl, color: it.color});
     next.add(mesh);
     if (showEdges){
       const e = new THREE.LineSegments(new THREE.EdgesGeometry(geo, 30), new THREE.LineBasicMaterial({color: 0x000000, transparent:true, opacity:.25}));
@@ -246,12 +267,69 @@ async function show(items, pack=false){
     }
   });
   scene.remove(group); group = next; scene.add(group);
+  partMeshes().forEach(m => { if (painter.P.on || painter.has(m.userData.stl)) painter.attach(m, m.userData.stl, m.userData.color); });
+  renderPaint();
   const s = new THREE.Box3().setFromObject(group).getSize(new THREE.Vector3());
   makeGrid(Math.max(s.x,s.y)); fit();
 }
 $("#btnFit").onclick = fit;
 $("#btnGrid").onclick = () => { showGrid=!showGrid; if(grid) grid.visible=showGrid; };
 $("#btnWire").onclick = () => { showEdges=!showEdges; group.children.forEach(o=>{ if(o.userData.edge) o.visible=showEdges; }); };
+
+/* ---------------- paint (multi-colour 3MF) ---------------- */
+const partMeshes = () => group.children.filter(o => o.userData.part);
+const painter = createPainter({ camera, renderer, controls, getMeshes: () => partMeshes().filter(m => m.userData.paint), onChange: () => renderPaint() });
+function setPaint(on){
+  painter.P.on = on && state.tab !== "scene";
+  $("#btnPaint").classList.toggle("on", painter.P.on);
+  if (painter.P.on) partMeshes().forEach(m => { if (!m.userData.paint) painter.attach(m, m.userData.stl, m.userData.color); });
+  renderPaint();
+}
+$("#btnPaint").onclick = () => setPaint(!painter.P.on);
+function renderPaint(){
+  const P = painter.P, el = $("#paintPanel");
+  el.classList.toggle("hidden", !P.on); if (!P.on) return;
+  const use = painter.usage(), n = partMeshes().length;
+  const tools = [["face","Mặt","F"],["brush","Cọ","B"],["part","Cả chi tiết","P"]];
+  el.innerHTML = `<h5>🖌 Tô màu file in <span class="muted" style="margin-left:auto;font-weight:400">${n} chi tiết</span></h5>
+    <div class="seg">${tools.map(([k,l,h])=>`<button data-tool="${k}" class="${P.tool===k?"on":""}" title="phím ${h}">${l}</button>`).join("")}</div>
+    ${P.tool==="face" ? `<label class="muted">Góc gộp mặt: <b>${P.angle}°</b><input type="range" id="pAngle" min="1" max="60" value="${P.angle}"></label>
+      <div class="muted">Bấm = tô mặt liền kề cùng hướng · <b>Shift</b>+bấm = mọi mặt cùng hướng</div>` : ""}
+    ${P.tool==="brush" ? `<label class="muted">Bán kính cọ: <b>${P.radius} mm</b><input type="range" id="pRad" min="0.5" max="12" step="0.5" value="${P.radius}"></label>
+      <div class="muted">Kéo trên chi tiết để tô (tô theo tam giác lưới); kéo ra ngoài để xoay.</div>` : ""}
+    ${P.tool==="part" ? `<div class="muted">Bấm vào chi tiết để đổi cả chi tiết sang màu đang chọn.</div>` : ""}
+    <div class="swatches">${P.palette.map((c,i)=>`<div class="sw ${i===P.slot?"on":""}" data-slot="${i}" style="background:${c}" title="Đầu nhựa ${i+1} · ${c}${use.get(i)?` · ${use.get(i)} tam giác`:""} — bấm lần nữa để đổi màu">
+        <b>${i+1}</b>${P.palette.length>1?`<button class="x" data-rm="${i}" title="Xoá ô màu">✕</button>`:""}</div>`).join("")}
+      ${P.palette.length<MAX_SLOTS?`<div class="sw add" id="pAdd" title="Thêm đầu nhựa">+</div>`:""}</div>
+    <div class="row"><button class="btn sec" id="pUndo" ${P.undo.length?"":"disabled"}>↶ Hoàn tác</button><button class="btn sec" id="pClear">Xoá tô</button>
+      <button class="btn" id="p3mf" style="margin-left:auto" ${n?"":"disabled"}>⬇ 3MF nhiều màu</button></div>
+    <details style="margin-top:4px"><summary>Mẹo</summary><div class="muted">Số trên ô = đầu nhựa / khay AMS trong slicer. Bấm lại ô đang chọn để đổi màu · <b>Alt</b>+bấm = hút màu · phím 1–${P.palette.length} chọn màu · F/B/P đổi công cụ · ⌘/Ctrl+Z hoàn tác. Kéo trên vùng trống để xoay.</div></details>
+    <div class="muted" id="pMsg"></div>`;
+  el.querySelectorAll("[data-tool]").forEach(b => b.onclick = () => { P.tool = b.dataset.tool; renderPaint(); });
+  const ang = $("#pAngle"); if (ang) ang.oninput = () => { P.angle = +ang.value; ang.previousElementSibling.textContent = P.angle+"°"; };
+  const rad = $("#pRad"); if (rad) rad.oninput = () => { P.radius = +rad.value; rad.previousElementSibling.textContent = P.radius+" mm"; };
+  const pick = $("#pPick");
+  el.querySelectorAll("[data-slot]").forEach(sw => {
+    const i = +sw.dataset.slot;
+    sw.onclick = e => {
+      if (e.target.dataset.rm) return;
+      if (P.slot !== i) { P.slot = i; renderPaint(); return; }
+      pick.value = P.palette[i]; pick.oninput = () => painter.setColor(i, pick.value); pick.click();
+    };
+  });
+  el.querySelectorAll("[data-rm]").forEach(b => b.onclick = e => { e.stopPropagation(); painter.removeSlot(+b.dataset.rm); });
+  const add = $("#pAdd"); if (add) add.onclick = () => painter.addSlot();
+  $("#pUndo").onclick = () => painter.undo();
+  $("#pClear").onclick = () => painter.clearAll();
+  $("#p3mf").onclick = async () => {
+    const meshes = partMeshes(); if (!meshes.length) return;
+    const nm = state.tab==="kit" ? (state.kitSel==="all" ? "frametile_kit" : `frametile_${state.kit[state.kitSel]?.code||"part"}`) : `frametile_${state.code}_${state.last?.view_variant||""}`;
+    const blob = await painter.export3mf(nm);
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = nm + ".3mf"; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href), 5000);
+    const used = [...painter.usage().keys()].sort((a,b)=>a-b);
+    $("#pMsg").innerHTML = `Đã xuất ${meshes.length} chi tiết, dùng đầu nhựa ${used.map(i=>i+1).join(", ")}. Mở bằng Bambu Studio / OrcaSlicer / PrusaSlicer, đặt số filament ≥ ${Math.max(...used)+1} và chọn màu theo ô.` + (state.tab==="kit" && state.kitSel==="all" ? " Mỗi loại 1 cái — tăng số bản trong slicer theo SL." : "");
+  };
+}
 
 /* ---------------- api ---------------- */
 async function post(url, body){
@@ -449,6 +527,7 @@ async function loadScene(name){
 document.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>{
   document.querySelectorAll(".tabs button").forEach(x=>x.classList.toggle("on",x===b));
   const t = b.dataset.tab; state.tab = t;
+  $("#btnPaint").classList.toggle("hidden", t==="scene"); if (t==="scene") setPaint(false);
   $("#libWrap").classList.toggle("hidden", t==="scene"); $("#sceneWrap").classList.toggle("hidden", t!=="scene");
   $("#paneDesign").classList.toggle("hidden", t!=="design"); $("#paneScene").classList.toggle("hidden", t!=="scene"); $("#paneKit").classList.toggle("hidden", t!=="kit");
   if (t==="scene") loadScene(state.scene || "rover");

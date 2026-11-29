@@ -56,6 +56,19 @@ tiết nào chồng nhau, không vít nào chạm vật liệu, **mỗi vít b�
 cửa sổ). Nút "+ Thêm cả mẫu vào bộ in" chép BOM sang tab Bộ in để tải ZIP. Mẫu mới viết trong
 `assembly.py` bằng các hàm `slab`, `wall`, `fin`, `bar`, `edge_bar`, `corner_bars`, `splice`, `wheel_unit`.
 
+## Tô màu file in (3MF nhiều màu)
+Nút **🖌 Tô màu** trên viewer (tab Thiết kế và Bộ in) tô trực tiếp lên lưới **bản in** (`print_*`, đã bù dung sai) rồi xuất **3MF nhiều màu** cho máy in nhiều đầu / AMS / MMU.
+
+| Công cụ | Thao tác |
+|---|---|
+| **Mặt** (F) | bấm = tô mặt liền kề cùng hướng (ngưỡng góc chỉnh được); **Shift**+bấm = mọi mặt cùng hướng trên chi tiết |
+| **Cọ** (B) | kéo trên chi tiết, bán kính 0.5–12 mm; tô theo tam giác của lưới |
+| **Cả chi tiết** (P) | bấm = đổi cả chi tiết sang màu đang chọn |
+
+Ô màu số *k* = filament / khay AMS số *k* trong slicer (tối đa 8). Bảng mặc định trùng màu gợi ý của engine: 1 xám tile, 2 cam connector, 3 đen (lốp TPU), 4 xanh. Bấm lại ô đang chọn để đổi màu, Alt+bấm để hút màu, phím 1–8 để chọn màu, ⌘/Ctrl+Z để hoàn tác. Màu đã tô được giữ theo từng file STL trong phiên làm việc, nên tô ở tab Thiết kế thì tab Bộ in cũng thấy.
+
+File 3MF ghi màu theo 3 cách: `paint_color` (Bambu Studio / OrcaSlicer), `slic3rpe:mmu_segmentation` (PrusaSlicer) và `basematerials` theo chuẩn 3MF. Đã thử mở lại bằng Bambu Studio và Snapmaker Orca: lưới kín, giữ đúng số tam giác của từng màu. Khi mở trong slicer, đặt số filament ≥ số ô lớn nhất đã dùng và chọn màu nhựa theo ô. Mã nằm ở `web/paint.js`, chạy hoàn toàn trên trình duyệt.
+
 ## Cấu trúc
 ```
 engine.py         chuẩn + bộ sinh hình học (CadQuery), mọi chi tiết theo hướng in
@@ -63,6 +76,7 @@ drc.py            kiểm tra luật thiết kế trên hình học thật (thàn
 assembly.py       mẫu dựng sẵn + cụm kiểm chứng + kiểm tra lắp được
 server.py         HTTP server (stdlib) + API: /api/catalog /api/build /api/scene /api/kit
 web/index.html    giao diện (Three.js): thư viện chi tiết, viewer 3D, DRC, dung sai, tải file, bộ in ZIP
+web/paint.js      công cụ tô màu + xuất 3MF nhiều màu (Bambu/Orca/Prusa)
 test_frametile.py quét tham số
 ```
 Bù dung sai dùng `print_profiles.json` của `cad-step`. Profile mặc định là ước lượng chung; nên in
